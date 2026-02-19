@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>WhatsApp Gateway Dashboard</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f8;
+      padding: 20px;
+    }
+    h2 { margin-bottom: 10px; }
+    input, button {
+      padding: 8px;
+      margin: 5px 0;
+      width: 100%;
+    }
+    button {
+      background: #25d366;
+      border: none;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+    .session {
+      background: white;
+      padding: 15px;
+      margin-top: 15px;
+      border-radius: 6px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+    .status {
+      font-weight: bold;
+      margin-top: 5px;
+    }
+    img {
+      margin-top: 10px;
+      max-width: 220px;
+    }
+
+.loader {
+  border: 4px solid #f3f3f3;
+  border-top: 4px solid #3498db;
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  animation: spin 1s linear infinite;
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 8px;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+</style>
+
+</head>
+<body>
+
+  <h2>WhatsApp Gateway Dashboard</h2>
+
+  <div class="session">
+    <h3>Buat Session Baru</h3>
+    <input type="text" id="sessionId" placeholder="Session ID (contoh: waif-1)">
+    <input type="text" id="sessionName" placeholder="Nama Session (contoh: Admin Fakultas)">
+    <button id="btn-create" onclick="createSession()">
+    Create Session
+    <span id="createLoader" class="loader" style="display:none"></span>
+    </button>
+
+
+  </div>
+
+  <div id="sessions"></div>
+
+<script>
+  const socket = io();
+  const sessionsDiv = document.getElementById('sessions');
+
+  const btnCreate = document.getElementById('btn-create');
+  const createLoader = document.getElementById('createLoader');
+  let createTimeout = null;
+
+  function startCreateLoader() {
+    btnCreate.disabled = true;
+    createLoader.style.display = 'inline-block';
+
+    // safety timeout (20 detik)
+    createTimeout = setTimeout(stopCreateLoader, 20000);
+  }
+
+  function stopCreateLoader() {
+    if (createTimeout) clearTimeout(createTimeout);
+    btnCreate.disabled = false;
+    createLoader.style.display = 'none';
+  }
+
+
+  function createSession() {
+    const id = document.getElementById('sessionId').value.trim();
+    const name = document.getElementById('sessionName').value.trim();
+
+    if (!id || !name) {
+      alert('Session ID dan Nama wajib diisi');
+      return;
+    }
+   startCreateLoader();
+
+    socket.emit('create-session', {
+      id: id,
+      description: name
+    });
+  }
+
+  function renderSession(session) {
+    let el = document.getElementById('session-' + session.id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'session';
+      el.id = 'session-' + session.id;
+    el.innerHTML = `
+    <h3>${session.description}</h3>
+    <div>ID: <b>${session.id}</b></div>
+    <div class="status" id="status-${session.id}">Waiting QRCode</div>
+    <img id="qr-${session.id}" />
+    <button style="background:#e74c3c;margin-top:10px"
+        onclick="deleteSession('${session.id}')">Hapus Session</button>
+    `;
+      sessionsDiv.appendChild(el);
+    }
+  }
+
+  function deleteSession(id) {
+    if (!confirm('Hapus session ' + id + ' ?')) return;
+    socket.emit('delete-session', id);
+  }
+
+  socket.on('init', sessions => {
+    sessionsDiv.innerHTML = '';
+    sessions.forEach(renderSession);
+  });
+
+  socket.on('qr', data => {
+    stopCreateLoader();
+    renderSession({ id: data.id, description: data.id });
+    document.getElementById('qr-' + data.id).src = data.src;
+    document.getElementById('status-' + data.id).innerText = 'Waiting QRCode';
+  });
+
+  socket.on('authenticated', data => {
+    stopCreateLoader();
+    document.getElementById('status-' + data.id).innerText = 'Authenticated';
+  });
+
+  socket.on('ready', data => {
+    stopCreateLoader();
+    document.getElementById('status-' + data.id).innerText = 'READY';
+    //document.getElementById('qr-' + data.id).remove();
+    const qr = document.getElementById('qr-' + data.id);
+    if (qr) qr.remove();
+
+  });
+
+  socket.on('remove-session', id => {
+    const el = document.getElementById('session-' + id);
+    if (el) el.remove();
+  });
+
+  socket.on('connect_error', () => {
+  stopCreateLoader();
+});
+
+</script>
+
+</body>
+</html>
